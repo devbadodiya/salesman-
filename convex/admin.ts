@@ -152,6 +152,38 @@ export const searchSales = query({
   },
 });
 
+/** All sales users for the assign-route picker (client-side search). Includes last GPS when available. */
+export const listSalesUsers = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const users = await ctx.db.query("users").collect();
+    const sales = users.filter((u) => u.role === "SALES");
+    const rows = await Promise.all(
+      sales.map(async (u) => {
+        const loc = await ctx.db
+          .query("liveLocations")
+          .withIndex("by_user", (q) => q.eq("userId", u._id))
+          .first();
+        return {
+          _id: u._id,
+          name: u.name ?? null,
+          email: u.email ?? null,
+          salesCode: u.salesCode ?? null,
+          lastLocation:
+            loc
+              ? { lat: loc.lat, lng: loc.lng }
+              : null,
+        };
+      }),
+    );
+    rows.sort((a, b) =>
+      (a.salesCode ?? "").localeCompare(b.salesCode ?? ""),
+    );
+    return rows;
+  },
+});
+
 /** Admin creates a route, its stops, and assigns it to one sales user. */
 export const createRouteAndAssign = mutation({
   args: {
