@@ -5,6 +5,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
+import type { DraftStop, StopKind } from "@/components/RouteEditorMap";
 
 const RouteEditorMap = dynamic(() => import("@/components/RouteEditorMap"), {
   ssr: false,
@@ -22,8 +23,6 @@ type SalesRow = {
   salesCode: string | null;
   lastLocation: { lat: number; lng: number } | null;
 };
-
-type DraftStop = { lat: number; lng: number; label: string; notes?: string };
 
 export function AssignRoutePanel() {
   const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
@@ -46,6 +45,7 @@ export function AssignRoutePanel() {
   const [routeName, setRouteName] = useState("Route");
   const [routeColor, setRouteColor] = useState("#2563eb");
   const [stops, setStops] = useState<DraftStop[]>([]);
+  const [placeKind, setPlaceKind] = useState<StopKind>("delivery");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [okMessage, setOkMessage] = useState<string | null>(null);
@@ -72,11 +72,14 @@ export function AssignRoutePanel() {
       .slice(0, 20);
   }, [allSales, query]);
 
-  const addStop = (lat: number, lng: number) => {
-    setStops((prev) => [
-      ...prev,
-      { lat, lng, label: `Stop ${prev.length + 1}` },
-    ]);
+  const addStop = (lat: number, lng: number, kind: StopKind) => {
+    setStops((prev) => {
+      const n =
+        prev.filter((s) => s.kind === kind).length + 1;
+      const label =
+        kind === "delivery" ? `Delivery ${n}` : `Route point ${n}`;
+      return [...prev, { lat, lng, label, kind }];
+    });
   };
 
   const moveStop = (index: number, lat: number, lng: number) => {
@@ -105,9 +108,19 @@ export function AssignRoutePanel() {
     });
   };
 
+  const deliveryCount = useMemo(
+    () => stops.filter((s) => s.kind === "delivery").length,
+    [stops],
+  );
+  const waypointCount = stops.length - deliveryCount;
+
   const canAssign = useMemo(
-    () => selected !== null && totalStops > 0 && routeName.trim().length > 0,
-    [selected, totalStops, routeName],
+    () =>
+      selected !== null &&
+      totalStops > 0 &&
+      deliveryCount > 0 &&
+      routeName.trim().length > 0,
+    [selected, totalStops, deliveryCount, routeName],
   );
 
   const pickSales = (row: SalesRow) => {
@@ -129,7 +142,8 @@ export function AssignRoutePanel() {
         stops: stops.map((s) => ({
           lat: s.lat,
           lng: s.lng,
-          label: s.label.trim() || "Stop",
+          label: s.label.trim() || (s.kind === "delivery" ? "Delivery" : "Route point"),
+          kind: s.kind,
           notes: s.notes?.trim() || undefined,
         })),
       });
@@ -159,11 +173,47 @@ export function AssignRoutePanel() {
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
       <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800">
-        <div className="h-[420px] w-full min-h-[320px]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/60">
+          <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            Next tap adds:
+          </span>
+          <div
+            role="group"
+            className="flex rounded-lg border border-zinc-200 p-0.5 dark:border-zinc-700"
+          >
+            <button
+              type="button"
+              onClick={() => setPlaceKind("waypoint")}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                placeKind === "waypoint"
+                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              }`}
+            >
+              Route point
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlaceKind("delivery")}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                placeKind === "delivery"
+                  ? "bg-emerald-600 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              }`}
+            >
+              Delivery
+            </button>
+          </div>
+          <span className="text-[11px] text-zinc-500">
+            Gray = route · Green D = delivery
+          </span>
+        </div>
+        <div className="h-[380px] w-full min-h-[280px]">
           <RouteEditorMap
             className="h-full w-full min-h-0"
             stops={stops}
             color={routeColor}
+            placeKind={placeKind}
             onAdd={addStop}
             onMove={moveStop}
             focusPoint={focusPoint}
@@ -172,16 +222,22 @@ export function AssignRoutePanel() {
         <div className="flex flex-col gap-1 border-t border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
           <div className="flex items-center justify-between gap-3">
             <span>
-              Tap the map to drop stops in order. Drag a pin to adjust.
+              Pick type above, tap map for each point. Use Fit route for long
+              routes. Drag pins to adjust.
             </span>
             <span>
-              {totalStops} stop{totalStops === 1 ? "" : "s"}
+              {waypointCount} route · {deliveryCount} delivery
             </span>
           </div>
           {selected && !selected.lastLocation && stops.length === 0 ? (
             <p className="text-zinc-500">
               No recent GPS for this rep — zoom the map and tap where stops
               should go.
+            </p>
+          ) : null}
+          {deliveryCount === 0 && totalStops > 0 ? (
+            <p className="text-amber-700 dark:text-amber-400">
+              Add at least one delivery point before assigning.
             </p>
           ) : null}
         </div>
@@ -303,29 +359,49 @@ export function AssignRoutePanel() {
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Stops</h3>
+          <h3 className="text-sm font-semibold">Route points (in order)</h3>
           {stops.length === 0 ? (
             <p className="text-xs text-zinc-500">
-              Tap the map to add stops in delivery order.
+              Choose Route point or Delivery above, then tap the map for each
+              location.
             </p>
           ) : (
             <ol className="space-y-2">
               {stops.map((s, i) => (
                 <li
-                  key={`${i}-${s.lat}-${s.lng}`}
+                  key={`${i}-${s.kind}-${s.lat}-${s.lng}`}
                   className="rounded-xl border border-zinc-200 p-2 dark:border-zinc-800"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
-                      {i + 1}
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${
+                        s.kind === "delivery" ? "bg-emerald-600" : "bg-slate-500"
+                      }`}
+                    >
+                      {s.kind === "delivery" ? "D" : i + 1}
                     </span>
+                    <select
+                      value={s.kind}
+                      onChange={(e) =>
+                        updateStop(i, {
+                          kind: e.target.value as StopKind,
+                        })
+                      }
+                      className="shrink-0 rounded-lg border border-zinc-200 bg-white px-1.5 py-1 text-[11px] dark:border-zinc-700 dark:bg-zinc-900"
+                      aria-label="Point type"
+                    >
+                      <option value="waypoint">Route</option>
+                      <option value="delivery">Delivery</option>
+                    </select>
                     <input
                       type="text"
                       value={s.label}
                       onChange={(e) =>
                         updateStop(i, { label: e.target.value })
                       }
-                      placeholder={`Stop ${i + 1}`}
+                      placeholder={
+                        s.kind === "delivery" ? "Delivery name" : "Route point"
+                      }
                       className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-700 dark:bg-zinc-900"
                     />
                     <div className="flex shrink-0 items-center gap-0.5">

@@ -32,6 +32,10 @@ export default defineSchema({
     lng: v.number(),
     label: v.string(),
     notes: v.optional(v.string()),
+    /** waypoint = route checkpoint; delivery = customer delivery (proof required) */
+    kind: v.optional(
+      v.union(v.literal("waypoint"), v.literal("delivery")),
+    ),
   }).index("by_route", ["routeId"]),
 
   routeAssignments: defineTable({

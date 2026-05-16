@@ -159,22 +159,27 @@ export default function FieldPage() {
     setTracking(false);
   };
 
-  const allStops = useMemo(() => {
-    if (!assignments) return [];
-    return assignments.flatMap((a) =>
-      a.stops.map((s) => ({
-        _id: String(s._id),
-        lat: s.lat,
-        lng: s.lng,
-        label: s.label,
-        orderIndex: s.orderIndex,
-        visitedAt: s.visitedAt,
-        deliveredAt: s.deliveredAt,
-      })),
-    );
+  /** Latest assigned route from admin — same stops/order as dealer created. */
+  const primaryAssignment = useMemo(() => {
+    if (!assignments || assignments.length === 0) return null;
+    return assignments[0];
   }, [assignments]);
 
-  const routeColor = assignments?.[0]?.route?.color ?? "#2563eb";
+  const mapStops = useMemo(() => {
+    if (!primaryAssignment) return [];
+    return primaryAssignment.stops.map((s) => ({
+      _id: String(s._id),
+      lat: s.lat,
+      lng: s.lng,
+      label: s.label,
+      orderIndex: s.orderIndex,
+      kind: s.kind,
+      visitedAt: s.visitedAt,
+      deliveredAt: s.deliveredAt,
+    }));
+  }, [primaryAssignment]);
+
+  const routeColor = primaryAssignment?.route?.color ?? "#2563eb";
 
   if (isLoading || (isAuthenticated && viewer === undefined)) {
     return (
@@ -237,8 +242,9 @@ export default function FieldPage() {
         <section className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800">
           <div className="h-64 w-full sm:h-80">
             <FieldMap
+              className="h-full w-full min-h-0"
               me={me}
-              stops={allStops}
+              stops={mapStops}
               routeColor={routeColor}
               heading={me?.heading ?? null}
             />
@@ -269,7 +275,14 @@ export default function FieldPage() {
                 "GPS off"
               )}
             </span>
-            <span>{allStops.length} stop{allStops.length === 1 ? "" : "s"}</span>
+            <span>
+              {primaryAssignment?.route?.name
+                ? primaryAssignment.route.name
+                : "No route"}
+              {mapStops.length > 0
+                ? ` · ${mapStops.length} point${mapStops.length === 1 ? "" : "s"}`
+                : ""}
+            </span>
           </div>
           {geoError ? (
             <div className="border-t border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
@@ -288,6 +301,14 @@ export default function FieldPage() {
 
           {assignments && assignments.length === 0 ? (
             <EmptyState />
+          ) : null}
+
+          {assignments && assignments.length > 1 ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              Showing your latest route on the map (
+              {primaryAssignment?.route?.name ?? "—"}). Older assignments are
+              listed below.
+            </p>
           ) : null}
 
           {assignments?.map((a) => (
@@ -317,6 +338,7 @@ export default function FieldPage() {
               </header>
               <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {a.stops.map((s) => {
+                  const isDelivery = s.kind === "delivery";
                   const state: "pending" | "visited" | "delivered" =
                     s.deliveredAt
                       ? "delivered"
@@ -334,13 +356,18 @@ export default function FieldPage() {
                             ? "bg-emerald-600"
                             : state === "visited"
                               ? "bg-amber-500"
-                              : "bg-blue-600"
+                              : isDelivery
+                                ? "bg-emerald-600"
+                                : "bg-slate-500"
                         }`}
                       >
-                        {s.orderIndex + 1}
+                        {isDelivery ? "D" : s.orderIndex + 1}
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium">{s.label}</p>
+                        <p className="text-[11px] text-zinc-500">
+                          {isDelivery ? "Delivery point" : "Route point"}
+                        </p>
                         {s.notes ? (
                           <p className="text-xs text-zinc-500">{s.notes}</p>
                         ) : null}
@@ -348,7 +375,9 @@ export default function FieldPage() {
                           {state === "delivered"
                             ? "Delivered"
                             : state === "visited"
-                              ? "Visited — pending delivery"
+                              ? isDelivery
+                                ? "Visited — confirm delivery"
+                                : "Visited"
                               : "Pending"}
                         </p>
                         {s.proofPhotoUrl ? (
@@ -374,20 +403,22 @@ export default function FieldPage() {
                         >
                           Visit
                         </button>
-                        <button
-                          type="button"
-                          disabled={state === "delivered"}
-                          onClick={() => {
-                            setDeliverTarget({
-                              assignmentId: a._id as Id<"routeAssignments">,
-                              routeStopId: s._id as Id<"routeStops">,
-                              label: s.label,
-                            });
-                          }}
-                          className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-                        >
-                          Deliver
-                        </button>
+                        {isDelivery ? (
+                          <button
+                            type="button"
+                            disabled={state === "delivered"}
+                            onClick={() => {
+                              setDeliverTarget({
+                                assignmentId: a._id as Id<"routeAssignments">,
+                                routeStopId: s._id as Id<"routeStops">,
+                                label: s.label,
+                              });
+                            }}
+                            className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                          >
+                            Deliver
+                          </button>
+                        ) : null}
                       </div>
                     </li>
                   );

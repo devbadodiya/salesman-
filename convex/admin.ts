@@ -196,17 +196,36 @@ export const createRouteAndAssign = mutation({
         lng: v.number(),
         label: v.string(),
         notes: v.optional(v.string()),
+        kind: v.optional(
+          v.union(v.literal("waypoint"), v.literal("delivery")),
+        ),
       }),
     ),
   },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     if (args.stops.length === 0) {
-      throw new ConvexError("Add at least one stop.");
+      throw new ConvexError("Add at least one point on the route.");
+    }
+    const deliveryCount = args.stops.filter(
+      (s) => (s.kind ?? "delivery") === "delivery",
+    ).length;
+    if (deliveryCount === 0) {
+      throw new ConvexError("Add at least one delivery point.");
     }
     const assignee = await ctx.db.get(args.userId);
     if (!assignee || assignee.role !== "SALES") {
       throw new ConvexError("Sales user not found.");
+    }
+
+    const existingAssignments = await ctx.db
+      .query("routeAssignments")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .collect();
+    for (const a of existingAssignments) {
+      if (a.status === "ASSIGNED" || a.status === "ACTIVE") {
+        await ctx.db.patch(a._id, { status: "CANCELLED" });
+      }
     }
 
     const routeId: Id<"routes"> = await ctx.db.insert("routes", {
@@ -218,13 +237,15 @@ export const createRouteAndAssign = mutation({
 
     for (let i = 0; i < args.stops.length; i++) {
       const s = args.stops[i];
+      const kind = s.kind ?? "delivery";
       await ctx.db.insert("routeStops", {
         routeId,
         orderIndex: i,
         lat: s.lat,
         lng: s.lng,
-        label: s.label.trim() || `Stop ${i + 1}`,
+        label: s.label.trim() || (kind === "waypoint" ? `Route point ${i + 1}` : `Delivery ${i + 1}`),
         notes: s.notes,
+        kind,
       });
     }
 

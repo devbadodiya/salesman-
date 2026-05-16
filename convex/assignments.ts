@@ -51,6 +51,7 @@ export const mine = query({
               lng: s.lng,
               label: s.label,
               notes: s.notes ?? null,
+              kind: (s.kind ?? "delivery") as "waypoint" | "delivery",
               visitedAt: p?.visitedAt ?? null,
               deliveredAt: p?.deliveredAt ?? null,
               proofPhotoUrl: proofUrl,
@@ -71,6 +72,7 @@ export const mine = query({
       }),
     );
 
+    hydrated.sort((a, b) => b.createdAt - a.createdAt);
     return hydrated;
   },
 });
@@ -179,6 +181,14 @@ export const markStopDelivered = mutation({
       throw new ConvexError("Assignment not found");
     }
 
+    const stop = await ctx.db.get(args.routeStopId);
+    if (!stop || stop.routeId !== assignment.routeId) {
+      throw new ConvexError("Stop not on this route");
+    }
+    if ((stop.kind ?? "delivery") !== "delivery") {
+      throw new ConvexError("Only delivery points can be marked delivered.");
+    }
+
     const existing = await ctx.db
       .query("stopProgress")
       .withIndex("by_assignment", (q) => q.eq("assignmentId", args.assignmentId))
@@ -225,11 +235,10 @@ export const markStopDelivered = mutation({
     }
 
     const me = await ctx.db.get(userId);
-    const stop = await ctx.db.get(args.routeStopId);
     const route = await ctx.db.get(assignment.routeId);
     const who = me?.name ?? me?.email ?? "Sales user";
     const code = me?.salesCode ?? "—";
-    const place = stop?.label ?? "a stop";
+    const place = stop.label ?? "a stop";
     const routeName = route?.name ?? "route";
     const withPhoto = args.proofPhotoStorageId ? " (photo attached)" : "";
     await notifyAdmins(ctx, {
